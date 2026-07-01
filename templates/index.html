@@ -1,0 +1,144 @@
+{% extends 'base.html' %}
+
+{% block head %}
+<Title>Fix8</Title>
+<style>
+    /* Center everything on the screen */
+    body { 
+        margin: 0; 
+        padding: 0;
+        background-color: #222; /* Darker background to make canvas pop */
+        color: white;
+        font-family: Arial, sans-serif;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        min-height: 100vh; /* Takes full window height */
+    }
+
+    h1 {
+        margin: 10px 0;
+    }
+
+    /* Canvas styling */
+    canvas { 
+        border: 3px solid #fff; 
+        box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+        background-color: #333;
+    }
+</style>
+{% endblock %}
+
+{% block body %}
+
+<canvas id="myCanvas" width="900" height="600"></canvas>
+
+<script>
+    const canvas = document.getElementById('myCanvas');
+    const ctx = canvas.getContext('2d');
+
+    const bgImage = new Image();
+    bgImage.src = "{{ url_for('static', filename='datasets/CNDA002.png') }}";
+
+    // Inject data from Flask/Python safely using the tojson filter
+    const rawJsonData = {{ circles_data | tojson }};
+    let circles = [];
+
+    function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        
+        if (bgImage.complete) {
+            ctx.drawImage(bgImage, 0, 0, canvas.width, canvas.height);
+        }
+        
+        // 1. Draw all the transparent gray lines first
+        ctx.beginPath();
+        circles.forEach((circle, index) => {
+            if (index === 0) {
+                ctx.moveTo(circle.x, circle.y);
+            } else {
+                ctx.lineTo(circle.x, circle.y);
+            }
+        });
+        ctx.strokeStyle = 'rgba(0, 0, 255, 0.5)'; // 1️⃣ LINE COLOR: Transparent gray
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // 2. Draw all the circles on top
+        circles.forEach(circle => {
+            ctx.beginPath();
+            ctx.arc(circle.x, circle.y, circle.radius, 0, Math.PI * 2);
+            ctx.fillStyle = circle.color;
+            ctx.fill();
+            
+            // 2️⃣ CIRCLE BORDER COLOR: Changed to a solid dark color (or keep circle.borderColor)
+            ctx.strokeStyle = 'rgba(255, 0, 0, 0.6)'; // Solid dark charcoal border
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            ctx.closePath();
+        });
+    }
+
+    bgImage.onload = function() {
+        canvas.width = bgImage.width;
+        canvas.height = bgImage.height;
+
+        // Map your JSON properties to the runtime coordinates based on canvas size
+        circles = rawJsonData.map(item => {
+            return {
+                x: canvas.width * item.x_pct,   // Calculate actual X pixel
+                y: canvas.height * item.y_pct,  // Calculate actual Y pixel
+                radius: item.radius,
+                color: item.color,
+                borderColor: item.borderColor,
+                isDragging: false
+            };
+        });
+
+        draw();
+    };
+
+    function getMousePos(e) {
+        const rect = canvas.getBoundingClientRect();
+        const scaleX = canvas.width / rect.width;
+        const scaleY = canvas.height / rect.height;
+        return {
+            x: (e.clientX - rect.left) * scaleX,
+            y: (e.clientY - rect.top) * scaleY
+        };
+    }
+
+    canvas.addEventListener('mousedown', (e) => {
+        const mouse = getMousePos(e);
+        let found_circle = false;
+        circles.forEach(circle => {
+            const distance = Math.sqrt((mouse.x - circle.x) ** 2 + (mouse.y - circle.y) ** 2);
+            if (distance < circle.radius && !found_circle) {
+                circle.isDragging = true;
+                found_circle = true;
+            }
+        });
+    });
+
+    canvas.addEventListener('mousemove', (e) => {
+        circles.forEach(circle => {
+            if (circle.isDragging) {
+                const mouse = getMousePos(e);
+                circle.x = mouse.x;
+                circle.y = mouse.y;
+                draw(); 
+            }
+        });
+    });
+
+    canvas.addEventListener('mouseup', () => {
+        circles.forEach(circle => circle.isDragging = false);
+    });
+    
+    canvas.addEventListener('mouseleave', () => {
+        circles.forEach(circle => circle.isDragging = false);
+    });
+</script>
+
+{% endblock %}
